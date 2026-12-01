@@ -90,6 +90,35 @@ node --env-file=.env.server.test.local ./node_modules/drizzle-kit/bin.cjs migrat
 
 With `DATABASE_URL` already set to the intended database, use `npm run db:migrate`. For schema changes, run `npm run db:generate -- --name=describe_change` and review the generated SQL before applying it. Drizzle tracks applied migrations in its own schema.
 
+### Deterministic demo seed
+
+After migrations, seed an empty local development database explicitly:
+
+```powershell
+Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue
+npm run db:seed
+# Optional reproducible overrides
+npm run db:seed -- --seed=42 --reference-date=2026-11-26T18:00:00.000Z
+```
+
+The command reads `.env.server.local`. It accepts only loopback connections to `safetyfirst_dev` or `safetyfirst_test`, with `NODE_ENV` unset, `development`, or `test`. It locks and checks all seven tables before inserting in one transaction. Any existing row aborts the seed, and any insertion failure rolls back the entire operation. The command closes its pool on success or failure.
+
+The synthetic scenario preserves the existing 15 worker identities and three construction sites. Defaults are integer seed `20261126` and reference instant `2026-11-26T18:00:00.000Z`. A 32-bit linear congruential generator controls measurement values and gaps. IDs use explicit sequences in a fixed UUID namespace (alerts use sequential opaque text IDs). IDs are stable across seed overrides. Alerts span 90 calendar dates with six recent unacknowledged records, and 24 incidents store dates and shifts. W-101 has older events from a Site B visit while currently assigned to Site A.
+
+Readings and manual PPE observations cover 30 completed UTC dates, sampled at 10:00 UTC, with deliberate gaps. Sites report in `Europe/Athens`; the chosen default samples fall on the same local reporting date. Incident dates are explicit calendar dates without invented incident times. Two wearable heartbeats are stale relative to the reference instant. Freshness in this fixed historical sample must be assessed against that instant. Suspected hazards in alerts are supervisor reports, independent of daily sensor samples and PPE observations.
+
+Run all four seed tests, including the PostgreSQL integration test, with:
+
+```powershell
+npm run test:seed
+```
+
+Prerequisites are a running local PostgreSQL service, an already migrated and empty `safetyfirst_test` database, and an ignored `.env.server.test.local` file containing its `DATABASE_URL`. Copy `.env.example` to that file and change the database name to `safetyfirst_test`. Expected output is **4 passed, 0 skipped**. Missing configuration, an unavailable database, or a target other than `safetyfirst_test` fails the command.
+
+Node gives an exported `DATABASE_URL` precedence over the environment file. The test checks the target before creating its pool and rejects `safetyfirst_dev`. If a stale shell variable causes failure, clear it with `Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue` in PowerShell or `unset DATABASE_URL` in Bash, then rerun the command.
+
+The database test uses nested transactions and rolls back all verification rows. It fails if the database contains application data. Keep the test database empty by running the persistent demo seed against development only.
+
 ---
 
 ## 📜 Available Scripts

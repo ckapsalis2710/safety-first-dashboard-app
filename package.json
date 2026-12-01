@@ -14,7 +14,9 @@
     "test:server": "npm run build:server && node --test dist-server/server/alerts.test.js",
     "db:check": "node --env-file-if-exists=.env.server.local server/db/check.ts",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate",
+    "db:seed": "node --env-file-if-exists=.env.server.local server/db/seed.ts",
+    "test:seed": "npm run build:server && node --env-file=.env.server.test.local --test dist-server/server/db/seed.test.js"
   },
   "engines": {
     "node": ">=24.0.0"
