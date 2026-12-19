@@ -52,7 +52,7 @@ The app will be available at **http://localhost:5173**.
 
 ### Local PostgreSQL
 
-The Alerts API still runs in memory. PostgreSQL is optional for running the current app and is used here to verify the database connection.
+The local Alerts API reads and acknowledges alerts in PostgreSQL. Start the database and configure a server-only `DATABASE_URL` before starting Express.
 
 ```bash
 docker compose up -d --wait db
@@ -89,6 +89,21 @@ node --env-file=.env.server.test.local ./node_modules/drizzle-kit/bin.cjs migrat
 ```
 
 With `DATABASE_URL` already set to the intended database, use `npm run db:migrate`. For schema changes, run `npm run db:generate -- --name=describe_change` and review the generated SQL before applying it. Drizzle tracks applied migrations in its own schema.
+
+### PostgreSQL Alerts API
+
+After applying migrations and, for demo data, running the explicit seed command below, start Express and Vite in separate terminals:
+
+```bash
+npm run dev:server
+npm run dev
+```
+
+Express listens on port 3001 by default. Vite forwards `/api` requests from port 5173 to `http://localhost:3001`. Both `dev:server` and `start:server` load `.env.server.local` when present; an exported `DATABASE_URL` takes precedence. The URL is required. For compiled execution, run `npm run build:server` followed by `npm run start:server`. SIGINT/SIGTERM shutdown drains HTTP requests and closes the pg pool.
+
+`GET /api/alerts` returns the complete worker-linked alert collection, including acknowledged alerts, ordered by occurrence descending and ID ascending. Site-wide records with a null worker remain in PostgreSQL and are excluded from this worker-focused API. `PATCH /api/alerts/:id/acknowledge` atomically sets the first acknowledgement timestamp and preserves it on retries. Unknown and workerless IDs return 404. Acknowledgement records receipt of an alert independently of hazard resolution. Database query failures return JSON 500 responses. `GET /health` remains a lightweight liveness check.
+
+Run the PostgreSQL HTTP tests with `npm run test:api:db`. They require a running PostgreSQL service, migrated and empty `safetyfirst_test`, and `.env.server.test.local` pointing to it. An inherited URL pointing to development is rejected before connecting. These tests use an ephemeral HTTP server with queries bound to a single rollback transaction. They serialize fixture setup with database table locks and leave all seven tables empty. This verifies HTTP behavior and actual SQL, but does not exercise concurrent transactions on separate connections. A closed pg pool verifies error responses without disrupting the database. Existing `npm run test:server` tests remain isolated in-memory HTTP tests.
 
 ### Deterministic demo seed
 

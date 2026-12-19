@@ -1,9 +1,33 @@
 import express, { type ErrorRequestHandler } from 'express';
 import type { AlertDto, ApiError } from '../shared/alerts.js';
 
-export const createApp = (initialAlerts: readonly AlertDto[]) => {
-  const app = express();
+export interface AlertQueries {
+  listAlerts(): Promise<AlertDto[]>;
+  acknowledgeAlert(id: string): Promise<AlertDto | undefined>;
+}
+
+// Keep independent in-memory state for the existing isolated HTTP tests.
+const inMemoryAlerts = (initialAlerts: readonly AlertDto[]): AlertQueries => {
   const alerts: AlertDto[] = structuredClone([...initialAlerts]);
+  return {
+    async listAlerts() {
+      return [...alerts].sort((a, b) => {
+        const timeDifference = Date.parse(b.timestamp) - Date.parse(a.timestamp);
+        if (timeDifference !== 0) return timeDifference;
+        return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+      });
+    },
+    async acknowledgeAlert(id) {
+      const alert = alerts.find((item) => item.id === id);
+      if (alert) alert.acknowledged = true;
+      return alert;
+    },
+  };
+};
+
+export const createApp = (source: readonly AlertDto[] | AlertQueries) => {
+  const app = express();
+  const queries = 'listAlerts' in source ? source : inMemoryAlerts(source);
 
   app.disable('x-powered-by');
   app.disable('etag');
@@ -17,17 +41,12 @@ export const createApp = (initialAlerts: readonly AlertDto[]) => {
     response.status(200).json({ status: 'ok', service: 'safetyfirst-api' });
   });
 
-  app.get('/api/alerts', (_request, response) => {
-    const orderedAlerts = [...alerts].sort((a, b) => {
-      const timeDifference = Date.parse(b.timestamp) - Date.parse(a.timestamp);
-      if (timeDifference !== 0) return timeDifference;
-      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-    });
-    response.json({ alerts: orderedAlerts });
+  app.get('/api/alerts', async (_request, response) => {
+    response.json({ alerts: await queries.listAlerts() });
   });
 
-  app.patch('/api/alerts/:id/acknowledge', (request, response) => {
-    const alert = alerts.find((item) => item.id === request.params.id);
+  app.patch('/api/alerts/:id/acknowledge', async (request, response) => {
+    const alert = await queries.acknowledgeAlert(request.params.id);
     if (!alert) {
       response.status(404).json({
         error: { code: 'ALERT_NOT_FOUND', message: 'Alert not found.' },
@@ -35,7 +54,6 @@ export const createApp = (initialAlerts: readonly AlertDto[]) => {
       return;
     }
 
-    alert.acknowledged = true;
     response.json({ alert });
   });
 
